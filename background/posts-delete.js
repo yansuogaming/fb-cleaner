@@ -11,7 +11,7 @@ async function deletePosts({ posts = [] }) {
   job.closeTabWhenDone = false;
   const results = [];
   job.status = 'Đang xoá bài đã chọn';
-  job.detail = `Chuẩn bị xử lý ${posts.length} bài trên tab Facebook đang mở.`;
+  job.detail = `Chuẩn bị mở trực tiếp ${posts.length} bài để xoá.`;
 
   for (let i = 0; i < posts.length; i++) {
     assertNotCancelled();
@@ -26,8 +26,10 @@ async function deletePosts({ posts = [] }) {
     try {
       const tab = await chrome.tabs.get(tabId).catch(() => null);
       if (tab?.windowId) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-      await chrome.tabs.update(tabId, { active: true });
-      const result = await inject(tabId, deleteVisiblePostOnPage, [post]);
+      await chrome.tabs.update(tabId, { url: post.url, active: true });
+      await waitLoad(tabId);
+      await sleep(900);
+      const result = await inject(tabId, deleteCurrentPost, [post]);
       results.push({ id: post.id, url: post.url, title: post.title, ...result });
     } catch (e) {
       results.push({
@@ -135,7 +137,7 @@ async function deleteVisiblePostOnPage(post) {
       const setParam = url.searchParams.get('set') || '';
       if (/^gm\./i.test(setParam)) addToken(keys.tokens, setParam.replace(/^gm\./i, ''));
 
-      const idAfterPostType = url.pathname.match(/\/(?:posts|permalink|videos|activity)\/([^/?#]+)/i);
+      const idAfterPostType = url.pathname.match(/\/(?:posts|permalink|videos|reel|activity)\/([^/?#]+)/i);
       if (idAfterPostType) addToken(keys.tokens, idAfterPostType[1]);
     } catch (e) {
       // Ignore invalid hrefs.
@@ -145,7 +147,7 @@ async function deleteVisiblePostOnPage(post) {
   }
 
   function isPostHref(rawUrl) {
-    return /\/groups\/[^/]+\/(posts|permalink)\/|\/posts\/|\/permalink\.php|\/story\.php|\/photo(?:\.php|\/|\?)|\/watch\/?|\/videos\/|story_fbid=|multi_permalinks=|fbid=|set=gm\.|\/activity\//i.test(
+    return /\/groups\/[^/]+\/(posts|permalink|videos)\/|\/posts\/|\/permalink\.php|\/story\.php|\/photo(?:\.php|\/|\?)|\/watch\/?|\/videos\/|\/reel\/|\/share\/v\/|\/video\.php|story_fbid=|multi_permalinks=|fbid=|set=gm\.|\/activity\//i.test(
       rawUrl || ''
     );
   }
@@ -252,7 +254,7 @@ async function deleteVisiblePostOnPage(post) {
   }
 
   async function openPostMenu(card) {
-    const labelPattern = /(hanh dong doi voi bai viet|actions for this post|more options|tac vu|tuy chon|xem them|menu)/i;
+    const labelPattern = /(hanh dong (doi )?voi bai viet|actions for this post|more options|tac vu|tuy chon|xem them|menu)/i;
     const badPattern = /(thich|binh luan|chia se|like|comment|share|gui|send|luu|save)/i;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
     await sleep(150);
@@ -281,7 +283,7 @@ async function deleteVisiblePostOnPage(post) {
   }
 
   async function clickDeleteAction() {
-    const deletePattern = /(xoa bai viet|delete post|chuyen vao thung rac|bo vao thung rac|move to trash|move to recycle bin|move to bin)/i;
+    const deletePattern = /(xoa bai viet|delete post|go bai viet|remove post|remove from group|chuyen vao thung rac|bo vao thung rac|move to trash|move to recycle bin|move to bin)/i;
     const shortDeletePattern = /^(xoa|delete)$/i;
 
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -306,7 +308,7 @@ async function deleteVisiblePostOnPage(post) {
 
   async function confirmDelete() {
     const confirmPattern =
-      /^(xoa|xoa bai viet|chuyen|chuyen vao thung rac|bo vao thung rac|delete|delete post|move|move to trash|move to recycle bin|ok|dong y)$/i;
+      /^(xoa|xoa bai viet|go|go bai viet|remove|remove post|chuyen|chuyen vao thung rac|bo vao thung rac|delete|delete post|move|move to trash|move to recycle bin|ok|dong y)$/i;
     const cancelPattern = /(huy|cancel|keep|giu lai|khong)/i;
 
     for (let attempt = 0; attempt < 12; attempt++) {
@@ -376,23 +378,30 @@ async function deleteCurrentPost() {
 
   function click(el) {
     el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.focus?.();
     el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true, view: window }));
     el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
     el.click();
   }
 
   const article = document.querySelector('[role="main"] [role="article"], [role="article"]') || document.body;
 
   async function openPostMenu() {
-    const labelPattern = /(actions for this post|more options|tac vu|tuy chon|xem them|menu)/i;
+    const labelPattern = /(hanh dong (doi )?voi bai viet|actions for this post|more options|tac vu|tuy chon|xem them|menu)/i;
+    const badPattern = /(binh luan|comment|thich|like|chia se|share|gui|send|cam xuc|reaction|bat tieng|tat tieng|mute|unmute)/i;
     const buttons = [...article.querySelectorAll('div[role="button"], button, [aria-label]')].filter(visible);
-    let menuButton = buttons.find((button) => labelPattern.test(fold(button.getAttribute('aria-label') || '')));
+    let menuButton = buttons.find((button) => {
+      const label = fold([button.getAttribute('aria-label'), button.getAttribute('title'), textOf(button)].filter(Boolean).join(' '));
+      return labelPattern.test(label) && !badPattern.test(label);
+    });
 
     if (!menuButton) {
       const articleRect = article.getBoundingClientRect();
       menuButton = buttons
         .map((button) => ({ button, rect: button.getBoundingClientRect(), label: fold(button.getAttribute('aria-label') || textOf(button)) }))
         .filter((item) => item.rect.top <= articleRect.top + 260 && item.rect.left >= articleRect.left + articleRect.width * 0.55)
+        .filter((item) => !badPattern.test(item.label))
         .sort((a, b) => a.rect.top - b.rect.top || b.rect.left - a.rect.left)[0]?.button;
     }
 
@@ -403,7 +412,7 @@ async function deleteCurrentPost() {
   }
 
   async function clickDeleteAction() {
-    const actionPattern = /(xoa bai viet|xoa|chuyen vao thung rac|bo vao thung rac|move to trash|move to recycle bin|delete post|delete)/i;
+    const actionPattern = /(xoa bai viet|xoa|go bai viet|remove post|remove from group|chuyen vao thung rac|bo vao thung rac|move to trash|move to recycle bin|delete post|delete)/i;
 
     for (let attempt = 0; attempt < 8; attempt++) {
       const candidates = [...document.querySelectorAll('[role="menuitem"], div[role="button"], button, span')]
@@ -426,7 +435,7 @@ async function deleteCurrentPost() {
 
   async function confirmDelete() {
     const confirmPattern =
-      /^(xoa|xoa bai viet|chuyen|chuyen vao thung rac|bo vao thung rac|delete|delete post|move|move to trash|move to recycle bin|ok|dong y)$/i;
+      /^(xoa|xoa bai viet|go|go bai viet|remove|remove post|chuyen|chuyen vao thung rac|bo vao thung rac|delete|delete post|move|move to trash|move to recycle bin|ok|dong y)$/i;
     const cancelPattern = /(huy|cancel|keep|giu lai|khong)/i;
 
     for (let attempt = 0; attempt < 10; attempt++) {

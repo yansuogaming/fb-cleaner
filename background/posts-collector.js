@@ -134,7 +134,7 @@ function collectPostsFromUserPage(options = {}) {
       const setParam = fold(url.searchParams.get('set') || '');
 
       return (
-        (inWantedGroup && /^(posts|permalink)$/.test(postType)) ||
+        (inWantedGroup && /^(posts|permalink|videos)$/.test(postType)) ||
         (inWantedGroup && Boolean(url.searchParams.get('multi_permalinks'))) ||
         (groupParam === wantedGroupKey &&
           (Boolean(url.searchParams.get('story_fbid')) || Boolean(url.searchParams.get('fbid')) || setParam.startsWith('gm.')))
@@ -199,6 +199,14 @@ function collectPostsFromUserPage(options = {}) {
     return clean(text);
   }
 
+  function normalizeStoryMessageText(text) {
+    return clean(text)
+      .replace(/\s*(?:…|\.\.\.)?\s*(Xem thêm|See more)\s*$/i, '')
+      .replace(/\s*(Ẩn bớt|Show less)\s*$/i, '')
+      .replace(/\s+(Xem thêm|See more|Ẩn bớt|Show less)\s*/gi, ' ')
+      .trim();
+  }
+
   function storyText(article) {
     const scopes = [...article.querySelectorAll('[data-ad-rendering-role="story_message"], [data-ad-preview="message"]')];
     const selectors = [
@@ -213,12 +221,12 @@ function collectPostsFromUserPage(options = {}) {
       const candidates = selectors.flatMap((selector) => [...scope.querySelectorAll(selector)]);
       for (const node of candidates) {
         if (!visible(node)) continue;
-        const text = textWithAlt(node);
+        const text = normalizeStoryMessageText(textWithAlt(node));
         if (text.length < 2 || text.length > 900 || badText.test(text)) continue;
         return text;
       }
 
-      const fallback = clean(scope.innerText || scope.textContent || '');
+      const fallback = normalizeStoryMessageText(scope.innerText || scope.textContent || '');
       if (fallback && fallback.length <= 900 && !badText.test(fallback)) return fallback;
     }
 
@@ -241,7 +249,7 @@ function collectPostsFromUserPage(options = {}) {
 
     function usableText(node) {
       if (!visible(node) || inCommentThread(node)) return '';
-      const text = textWithAlt(node);
+      const text = normalizeStoryMessageText(textWithAlt(node));
       if (text.length < 2 || text.length > 1200 || badText.test(text)) return '';
       if (/^(Facebook|·|\d+)$/.test(text)) return '';
       return text;
@@ -251,6 +259,9 @@ function collectPostsFromUserPage(options = {}) {
     const messageSelectors = [
       '[style*="font-size"][style*="text-align"]',
       '[style*="font-weight"][style*="text-align"]',
+      '[style*="font-size"] .x1vvkbs',
+      '[style*="font-weight"] .x1vvkbs',
+      '[style*="text-align"] .x1vvkbs',
       '[data-ad-comet-preview="message"] div[dir="auto"]',
       'div[dir="auto"][style*="text-align"]',
       'div[dir="auto"]',
@@ -268,7 +279,7 @@ function collectPostsFromUserPage(options = {}) {
 
     const styledCandidates = [
       ...article.querySelectorAll(
-        '[style*="font-size"][style*="text-align"], [style*="font-weight"][style*="text-align"], div[style*="text-align"] .x1vvkbs, div[style*="text-align"] div, span[lang] div[dir="auto"], div[dir="auto"][style*="text-align"]'
+        '[style*="font-size"][style*="text-align"], [style*="font-weight"][style*="text-align"], [style*="font-size"] .x1vvkbs, [style*="font-weight"] .x1vvkbs, div[style*="text-align"] .x1vvkbs, div[style*="text-align"] div, span[lang] div[dir="auto"], div[dir="auto"][style*="text-align"]'
       ),
     ]
       .filter((node) => !node.closest('[data-ad-rendering-role="comment"], [data-commentid]'))
