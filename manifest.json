@@ -1,0 +1,19 @@
+{
+    "manifest_version": 3,
+    "name": "Facebook Cleaner Pro",
+    "description": "Quét bài viết cá nhân/nhóm, mở nhanh quản trị nhóm, lưu trạng thái và xoá bài đã chọn.",
+    "version": "1.0.2",
+    "permissions": ["storage", "tabs", "scripting", "sidePanel", "activeTab"],
+    "host_permissions": [
+        "https://www.facebook.com/*",
+        "https://facebook.com/*"
+    ],
+    "background": { "service_worker": "background.js" },
+    "side_panel": { "default_path": "panel.html" },
+    "action": { "default_title": "Facebook Cleaner Pro" },
+    "icons": {
+        "16": "icons/icon16.png",
+        "48": "icons/icon48.png",
+        "128": "icons/icon128.png"
+    }
+}

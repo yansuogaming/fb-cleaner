@@ -1,0 +1,10 @@
+importScripts(
+  'background/state.js',
+  'background/tabs.js',
+  'background/groups.js',
+  'background/posts-collector.js',
+  'background/posts-scan.js',
+  'background/posts-profile.js',
+  'background/posts-delete.js',
+  'background/runtime.js'
+);
